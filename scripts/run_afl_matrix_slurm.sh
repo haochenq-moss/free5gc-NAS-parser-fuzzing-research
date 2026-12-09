@@ -5,7 +5,7 @@ campaign=${1:?usage: run_afl_matrix_slurm.sh CAMPAIGN_DIR}
 runtime=${2:-600}
 shard_index=${3:-0}
 shard_count=${4:-1}
-repo=/home/msai/qinh0007/free5gc-security-lab
+repo=/home/msai/qinh0007/free5gc-NAS-parser-fuzzing-research
 cd "$repo"
 module load gcc/14.2.0
 module load gmp/6.3.0
@@ -18,7 +18,7 @@ export PYTHONPATH="$repo/src${PYTHONPATH:+:$PYTHONPATH}"
 export GOMAXPROCS=1
 export GOGC=off
 export GODEBUG=asyncpreemptoff=1,gctrace=0
-exec /home/msai/qinh0007/nwdaf-research/.venv/bin/python scripts/afl_seed_comparison.py run-matrix \
+exec python3 scripts/afl_seed_comparison.py run-matrix \
     --campaign "$campaign" \
     --runtime "$runtime" \
     --timeout-ms 1000 \

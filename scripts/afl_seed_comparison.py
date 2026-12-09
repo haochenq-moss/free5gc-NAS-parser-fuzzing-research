@@ -26,6 +26,9 @@ DEFAULT_CAMPAIGN = ROOT / "data" / "results" / "afl_nas_seed_comparison"
 PARSERS = ("gmm", "gsm")
 MAX_INPUT_BYTES = 4096
 DEFAULT_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5-coder:7b")
+DEFAULT_DEEPSEEK_MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-flash")
+DEFAULT_OLLAMA_MODELS = "llama3.2:3b,qwen2.5-coder:3b"
+DEFAULT_DEEPSEEK_BASE_URL = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
 HEX_RE = re.compile(r"^[0-9a-fA-F\s]+$")
 
 # Compact, protocol-shaped and malformed NAS PDU examples for the conventional arm.
@@ -116,8 +119,8 @@ def model_slug(model: str) -> str:
 
 def build_paired_run_plan(models: list[str], repeats: int, base_seed: int) -> list[dict[str, Any]]:
     """Create a reproducible, balanced sequence of paired arm runs."""
-    if len(models) < 2 or len({model_slug(model) for model in models}) != len(models):
-        raise ValueError("provide at least two distinct model names")
+    if not models or len({model_slug(model) for model in models}) != len(models):
+        raise ValueError("provide at least one distinct model name")
     if repeats < 2:
         raise ValueError("use at least two repetitions for a repeated pilot")
     pairs = [
@@ -470,6 +473,7 @@ def _generate_structured_model_seeds(
     base_url: str,
     compiler_binary: Path,
     hand_crafted_hashes: set[str],
+    provider: str = "ollama",
 ) -> tuple[list[bytes], dict[str, Any]]:
     """Grammar/builder-assisted seed generation (Phase 1.1/1.2): request
     archetype-partitioned structured specs from the model, validate and
@@ -487,7 +491,7 @@ def _generate_structured_model_seeds(
             needed = per_archetype - accepted_for_archetype
             if needed <= 0:
                 break
-            text = _request_ollama_structured(model, base_url, parser_name, archetype, needed)
+            text = _request_model_structured(provider, model, base_url, parser_name, archetype, needed)
             try:
                 raw_specs = json.loads(text)
                 if isinstance(raw_specs, dict):
@@ -542,20 +546,31 @@ def _generate_structured_model_seeds(
     return kept, hygiene_report
 
 
-def _generate_unique_model_seeds(model: str, parser_name: str, count: int, base_url: str) -> list[bytes]:
+def _generate_unique_model_seeds(
+    model: str, parser_name: str, count: int, base_url: str, provider: str = "ollama"
+) -> list[bytes]:
     generated: list[bytes] = []
+    attempted: set[bytes] = set()
     for _attempt in range(4):
         needed = count - len(generated)
         if not needed:
             break
-        text = _request_ollama(model, base_url, parser_name, needed, [seed.hex() for seed in generated])
+        excluded = [seed.hex() for seed in sorted(attempted)]
+        text = _request_model(provider, model, base_url, parser_name, needed, excluded)
         for candidate in _parse_seed_candidates(text):
-            if candidate not in generated:
-                generated.append(candidate)
+            if candidate in attempted:
+                continue
+            attempted.add(candidate)
+            if len(candidate) < MIN_SEED_BYTES or candidate[0] != EPD_BY_PARSER[parser_name]:
+                continue
+            generated.append(candidate)
             if len(generated) == count:
                 break
     if len(generated) != count:
-        raise ValueError(f"{model} returned only {len(generated)} unique {parser_name.upper()} seeds")
+        raise ValueError(
+            f"{model} returned only {len(generated)}/{count} unique protocol-valid "
+            f"{parser_name.upper()} seeds after four requests"
+        )
     return generated
 
 
@@ -568,7 +583,10 @@ def prepare_model_matrix(
     repeats: int,
     strategy: str = "structured",
     go_binary: Path | None = None,
+    provider: str = "ollama",
 ) -> None:
+    if provider not in ("ollama", "deepseek"):
+        raise ValueError(f"unknown provider {provider!r}; use 'ollama' or 'deepseek'")
     if strategy not in ("structured", "raw_hex"):
         raise ValueError(f"unknown strategy {strategy!r}; use 'structured' or 'raw_hex'")
     if strategy == "raw_hex":
@@ -595,7 +613,7 @@ def prepare_model_matrix(
             generated[model] = {}
             for parser_name in PARSERS:
                 seeds, report = _generate_structured_model_seeds(
-                    model, parser_name, count, base_url, compiler_binary, hand_crafted_hashes
+                    model, parser_name, count, base_url, compiler_binary, hand_crafted_hashes, provider
                 )
                 generated[model][parser_name] = seeds
                 hygiene_reports[f"{model_slug(model)}/{parser_name}"] = report
@@ -607,7 +625,7 @@ def prepare_model_matrix(
         }
         generated = {
             model: {
-                parser_name: _generate_unique_model_seeds(model, parser_name, count, base_url)
+                parser_name: _generate_unique_model_seeds(model, parser_name, count, base_url, provider)
                 for parser_name in PARSERS
             }
             for model in models
@@ -627,7 +645,7 @@ def prepare_model_matrix(
                 model_root / "ordinary", ordinary, parser_name, "ordinary", ordinary_source, None
             ))
             corpus_rows.extend(_write_corpus(
-                model_root / "llm", llm_seeds, parser_name, "llm", "ollama_generated", model
+                model_root / "llm", llm_seeds, parser_name, "llm", f"{provider}_generated", model
             ))
 
     campaign.mkdir(parents=True, exist_ok=True)
@@ -638,7 +656,8 @@ def prepare_model_matrix(
         "parsers": list(PARSERS),
         "repeats": repeats,
         "seeds_per_arm_per_parser": count,
-        "ollama_base_url": base_url,
+        "provider": provider,
+        "model_api_base_url": base_url,
         "free5gc_commit": _free5gc_commit(),
         "harness_path": str((ROOT / "harness" / "nas_parser" / "main.go").relative_to(ROOT)),
         "harness_sha256": _sha256(ROOT / "harness" / "nas_parser" / "main.go"),
@@ -905,6 +924,51 @@ def _ollama_chat(model: str, base_url: str, system: str, prompt: str) -> str:
         raise RuntimeError("Ollama response did not contain message.content") from exc
 
 
+def _deepseek_chat(model: str, base_url: str, system: str, prompt: str) -> str:
+    api_key = os.environ.get("DEEPSEEK_API_KEY")
+    if not api_key:
+        raise RuntimeError("DEEPSEEK_API_KEY is required for the DeepSeek provider")
+    body = json.dumps(
+        {
+            "model": model,
+            "stream": False,
+            "thinking": {"type": "disabled"},
+            "temperature": 0.2,
+            "max_tokens": 1536,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+        }
+    ).encode("utf-8")
+    request = urllib.request.Request(
+        base_url.rstrip("/") + "/chat/completions",
+        data=body,
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
+            payload = json.load(response)
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"DeepSeek API request failed with HTTP {exc.code}") from exc
+    except (OSError, urllib.error.URLError) as exc:
+        raise RuntimeError(f"could not reach the DeepSeek API at {base_url}: {exc}") from exc
+    try:
+        return str(payload["choices"][0]["message"]["content"])
+    except (KeyError, IndexError, TypeError) as exc:
+        raise RuntimeError("DeepSeek response did not contain choices[0].message.content") from exc
+
+
+def _model_chat(provider: str, model: str, base_url: str, system: str, prompt: str) -> str:
+    if provider == "ollama":
+        return _ollama_chat(model, base_url, system, prompt)
+    if provider == "deepseek":
+        return _deepseek_chat(model, base_url, system, prompt)
+    raise ValueError(f"unknown provider {provider!r}; use 'ollama' or 'deepseek'")
+
+
 def _request_ollama(
     model: str, base_url: str, parser: str, count: int, exclude: list[str] | None = None
 ) -> str:
@@ -923,6 +987,30 @@ def _request_ollama_structured(model: str, base_url: str, parser_name: str, arch
     return _ollama_chat(
         model, base_url, "You generate structured protocol test specs as JSON, grounded in real IE names.", prompt
     )
+
+
+def _request_model_structured(
+    provider: str, model: str, base_url: str, parser_name: str, archetype: str, count: int
+) -> str:
+    prompt = _structured_spec_prompt(parser_name, archetype, count)
+    return _model_chat(
+        provider, model, base_url,
+        "You generate structured protocol test specs as JSON, grounded in real IE names.", prompt,
+    )
+
+
+def _request_model(
+    provider: str, model: str, base_url: str, parser: str, count: int, exclude: list[str] | None = None
+) -> str:
+    excluded = ", ".join(f'"{seed}"' for seed in (exclude or [])) or "none"
+    expected_epd = EPD_BY_PARSER[parser]
+    prompt = (
+        f"For 5G NAS {parser.upper()} offline parser tests, return exactly {count} "
+        f'unique even-length hex strings as JSON: {{"hex_strings":["{expected_epd:02x}000000"]}}. '
+        f"Every seed must be at least {MIN_SEED_BYTES} bytes and start with EPD 0x{expected_epd:02x}. "
+        f"Do not repeat these prior seeds: [{excluded}]. Include short, truncated, and plausible inputs. Output JSON only."
+    )
+    return _model_chat(provider, model, base_url, "You generate defensive binary parser test inputs.", prompt)
 
 
 def _write_corpus(
@@ -2164,11 +2252,13 @@ def main(argv: list[str] | None = None) -> int:
 
     matrix_prepare = subparsers.add_parser("prepare-matrix", help="prepare multiple model corpora and a paired repeat plan")
     matrix_prepare.add_argument("--campaign", type=Path, required=True)
-    matrix_prepare.add_argument("--models", default="llama3.2:3b,qwen2.5-coder:3b")
+    matrix_prepare.add_argument("--models", default=None)
+    matrix_prepare.add_argument("--provider", choices=("ollama", "deepseek"), default="ollama")
     matrix_prepare.add_argument("--count", type=int, default=4)
     matrix_prepare.add_argument("--repeats", type=int, default=3)
     matrix_prepare.add_argument("--seed", type=int, default=20261002)
     matrix_prepare.add_argument("--ollama-url", default=os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434"))
+    matrix_prepare.add_argument("--deepseek-url", default=DEFAULT_DEEPSEEK_BASE_URL)
     matrix_prepare.add_argument("--strategy", choices=("structured", "raw_hex"), default="structured")
     matrix_prepare.add_argument("--go", type=Path, default=None)
 
@@ -2228,10 +2318,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Wrote report to {campaign / 'results.md'}")
             return 0
         if args.command == "prepare-matrix":
-            model_names = [model.strip() for model in args.models.split(",") if model.strip()]
+            if args.provider == "deepseek":
+                model_names = [model.strip() for model in (args.models or DEFAULT_DEEPSEEK_MODEL).split(",") if model.strip()]
+                base_url = args.deepseek_url
+            else:
+                model_names = [model.strip() for model in (args.models or DEFAULT_OLLAMA_MODELS).split(",") if model.strip()]
+                base_url = args.ollama_url
             prepare_model_matrix(
-                campaign, model_names, args.count, args.ollama_url, args.seed, args.repeats,
-                strategy=args.strategy, go_binary=args.go,
+                campaign, model_names, args.count, base_url, args.seed, args.repeats,
+                strategy=args.strategy, go_binary=args.go, provider=args.provider,
             )
             run_count = len(build_paired_run_plan(model_names, args.repeats, args.seed))
             print(f"Prepared {len(model_names)} models ({args.strategy} strategy) and {run_count} paired runs under {campaign}")

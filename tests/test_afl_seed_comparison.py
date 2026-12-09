@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import csv
+import os
 import json
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,6 +19,7 @@ from scripts.afl_seed_comparison import (
     coverage_auc,
     extract_frontier_seeds,
     generate_coverage_gap_variants,
+    _generate_unique_model_seeds,
     _matrix_plan_shard_indices,
     parse_plot_data,
     parse_fuzzer_stats,
@@ -25,6 +28,7 @@ from scripts.afl_seed_comparison import (
     run_coverage_feedback_round,
     summarize_paired_rows,
     validate_and_merge_frontier_seeds,
+    _deepseek_chat,
     write_coverage_analysis,
     write_report,
     write_repeatability_report,
@@ -100,6 +104,51 @@ class SeedComparisonTests(unittest.TestCase):
             self.assertEqual({row["arm"] for row in rows}, {"ordinary", "llm"})
             self.assertEqual(len({row["afl_seed"] for row in rows}), 1)
             self.assertEqual(rows[0]["arm"], "ordinary" if key[2] % 2 else "llm")
+
+    def test_matrix_plan_supports_one_deepseek_model_against_ordinary_arm(self):
+        plan = build_paired_run_plan(["deepseek-flash"], repeats=2, base_seed=90)
+        self.assertEqual(len(plan), 8)
+        self.assertEqual({row["model"] for row in plan}, {"deepseek-flash"})
+        self.assertEqual({row["arm"] for row in plan}, {"ordinary", "llm"})
+
+    def test_deepseek_chat_uses_json_mode_and_bearer_key_without_network(self):
+        response = BytesIO(json.dumps({
+            "choices": [{"message": {"content": '{"specs": []}'}}],
+        }).encode("utf-8"))
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "unit-test-key"}):
+            with patch("scripts.afl_seed_comparison.urllib.request.urlopen", return_value=response) as urlopen:
+                result = _deepseek_chat("deepseek-flash", "https://example.test/v1", "system", "prompt")
+
+        request = urlopen.call_args.args[0]
+        body = json.loads(request.data)
+        self.assertEqual(result, '{"specs": []}')
+        self.assertEqual(request.full_url, "https://example.test/v1/chat/completions")
+        self.assertEqual(request.get_header("Authorization"), "Bearer unit-test-key")
+        self.assertEqual(body["model"], "deepseek-flash")
+        self.assertEqual(body["thinking"], {"type": "disabled"})
+        self.assertEqual(body["response_format"], {"type": "json_object"})
+        self.assertEqual([message["role"] for message in body["messages"]], ["system", "user"])
+
+    def test_deepseek_chat_requires_key_before_network_access(self):
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": ""}):
+            with patch("scripts.afl_seed_comparison.urllib.request.urlopen") as urlopen:
+                with self.assertRaisesRegex(RuntimeError, "DEEPSEEK_API_KEY is required"):
+                    _deepseek_chat("deepseek-flash", "https://example.test", "system", "prompt")
+        urlopen.assert_not_called()
+
+    @patch(
+        "scripts.afl_seed_comparison._request_model",
+        side_effect=[
+            '{"hex_strings":["00000000","7e00","7e004300"]}',
+            '{"hex_strings":["7e005e00"]}',
+        ],
+    )
+    def test_raw_model_seeds_filter_invalid_epd_and_short_inputs_before_retry(self, request_model):
+        seeds = _generate_unique_model_seeds("fixture", "gmm", 2, "unused", provider="deepseek")
+
+        self.assertEqual(seeds, [bytes.fromhex("7e004300"), bytes.fromhex("7e005e00")])
+        self.assertEqual(request_model.call_count, 2)
+        self.assertEqual(request_model.call_args_list[1].args[5], ["00000000", "7e00", "7e004300"])
 
     def test_paired_delta_summary_keeps_each_repetition(self):
         rows = []

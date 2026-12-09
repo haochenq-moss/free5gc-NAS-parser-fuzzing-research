@@ -15,7 +15,7 @@ Three repetitions constitute a pilot, not a statistically conclusive evaluation.
 
 ## Prepare corpora
 
-Start local Ollama and verify both selected models are available. Seed generation contacts only `127.0.0.1`:
+For Ollama, start the local server and verify the selected models are available. Seed generation contacts only `127.0.0.1`:
 
 ```bash
 cd /home/msai/qinh0007/free5gc-security-lab
@@ -28,6 +28,20 @@ PYTHONPATH=src /home/msai/qinh0007/nwdaf-research/.venv/bin/python \
 ```
 
 The preparation step validates unique hex byte strings, removes within-arm duplicates, records cross-arm overlaps and seed hashes, and fails before writing if a model cannot produce the requested count. It never fills the LLM arm with ordinary seeds.
+
+To prepare a DeepSeek seed corpus instead, set `DEEPSEEK_API_KEY` in the ignored project `.env` file, then source it into the shell. This contacts the DeepSeek API to generate structured seed specifications; the Go compiler and validation remain local. It only prepares corpora and a run plan; it does not start AFL++:
+
+```bash
+set -a
+source .env
+set +a
+PYTHONPATH=src python3 scripts/afl_seed_comparison.py prepare-matrix \
+  --campaign data/results/afl_deepseek_seed_pilot \
+  --provider deepseek --models deepseek-flash \
+  --count 4 --repeats 3 --seed 20261119
+```
+
+The resulting plan compares DeepSeek-generated seeds with the ordinary-seed arm for both parsers. Keep `.env` out of logs and version control; the program reads the key from the process environment and does not record it in the manifest.
 
 ## Run on Slurm
 
