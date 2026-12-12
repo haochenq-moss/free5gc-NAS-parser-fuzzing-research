@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070b12">
+  <meta name="description" content="A prompt and structured-response demonstration for free5GC NAS parser seed generation.">
+  <title>NAS Message Demo · Written Only</title>
+  <style>
+    :root {
+      --bg: #070b12;
+      --panel: #101827;
+      --panel-2: #0c1421;
+      --line: #223149;
+      --ink: #e8eef8;
+      --muted: #aab8ca;
+      --blue: #5a69d8;
+      --cyan: #31bfd2;
+      --green: #41d7a1;
+      --amber: #e2b64b;
+      --red: #d9777b;
+      --font: "Times New Roman", Times, serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 var(--font); }
+    button { font: inherit; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 18px clamp(18px, 3vw, 42px) 6px; }
+    .eyebrow { color: var(--cyan); font-size: 13px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    .status-pill { padding: 7px 12px; border: 1px solid #6c5230; border-radius: 20px; color: var(--amber); font-size: 12px; font-weight: 700; white-space: nowrap; }
+    h1 { margin: 5px 0 2px; padding: 0 clamp(18px, 3vw, 42px); font-size: clamp(32px, 4vw, 46px); line-height: 1.08; }
+    .subtitle { max-width: 1030px; margin: 7px 0 18px; padding: 0 clamp(18px, 3vw, 42px); color: var(--muted); font-size: 17px; }
+    .layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; padding: 0 clamp(12px, 2vw, 30px) 30px; }
+    .workflow { align-self: start; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+    .workflow-title { margin: 3px 4px 11px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .step { display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: center; min-height: 48px; margin: 4px 0; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; color: var(--muted); }
+    .step.active { border-color: #314868; background: #142237; color: var(--ink); }
+    .number { display: grid; width: 27px; height: 27px; place-items: center; border: 1px solid #33425c; border-radius: 50%; color: #b7c4d8; font-size: 12px; font-weight: 700; }
+    .step.active .number { border-color: var(--cyan); color: var(--cyan); }
+    .step-label { display: block; font-size: 14px; font-weight: 700; line-height: 1.12; }
+    .step-desc { display: block; margin-top: 3px; color: #a1afc2; font-size: 12px; line-height: 1.16; }
+    .main { display: grid; min-width: 0; gap: 12px; }
+    .panel { min-width: 0; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px 3px; }
+    .panel-head h2 { margin: 0; font-size: 20px; line-height: 1.2; }
+    .badge { padding: 4px 8px; border: 1px solid #2a3d58; border-radius: 16px; color: #c1ccdc; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .copy { margin: 5px 16px 12px; color: var(--muted); font-size: 15px; }
+    .prompt-output { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 16px 14px; }
+    .code-card { min-width: 0; overflow: hidden; border: 1px solid #293a54; border-radius: 7px; background: #080f1b; }
+    .code-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 39px; padding: 7px 10px; border-bottom: 1px solid #25334b; color: #d9e3f0; font-size: 14px; font-weight: 700; }
+    .code-title span:last-child { color: #aab8ca; font-size: 11px; font-weight: 400; }
+    pre { min-height: 244px; max-height: 320px; overflow: auto; margin: 0; padding: 12px; color: #e0e8f4; font: 13px/1.48 "Source Code Pro", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .copy-button { min-height: 28px; padding: 4px 8px; border: 1px solid #405277; border-radius: 4px; background: #17243b; color: #dce5f4; font-size: 12px; cursor: pointer; }
+    .copy-button:hover { background: #25385c; }
+    .notice { margin: 0 16px 15px; padding: 10px 12px; border-left: 3px solid var(--amber); background: #211d14; color: #eddaa9; font-size: 14px; }
+    .toy-controls { display: grid; grid-template-columns: minmax(150px, .7fr) minmax(0, 1.3fr) auto; gap: 10px; align-items: end; padding: 0 16px 14px; }
+    .toy-controls label { display: grid; gap: 5px; color: #cbd6e5; font-size: 14px; font-weight: 700; }
+    .toy-controls select, .toy-controls input { width: 100%; min-height: 40px; padding: 7px 9px; border: 1px solid #293a54; border-radius: 5px; background: #080f1b; color: var(--ink); font: 15px var(--font); }
+    .toy-button { min-height: 40px; padding: 7px 12px; border: 1px solid #405277; border-radius: 5px; background: #303fa1; color: white; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .toy-output { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 16px 14px; }
+    .toy-output div { min-width: 0; padding: 9px 10px; border: 1px solid #293a54; border-radius: 5px; background: #0c1420; }
+    .toy-output span { display: block; color: #aab8ca; font-size: 12px; }
+    .toy-output strong { display: block; margin-top: 3px; color: #dce5f4; font: 14px/1.35 "Source Code Pro", Consolas, monospace; overflow-wrap: anywhere; }
+    .toy-disclaimer { margin: 0 16px 15px; padding: 9px 11px; border-left: 3px solid var(--amber); background: #211d14; color: #eddaa9; font-size: 14px; }
+    .pipeline { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; padding: 0 16px 16px; }
+    .pipeline-step { padding: 10px; border: 1px solid #293a54; border-radius: 6px; background: #0c1420; }
+    .pipeline-step strong { display: block; margin-bottom: 4px; color: #e0e8f4; font-size: 14px; }
+    .pipeline-step span { color: var(--muted); font-size: 13px; }
+    .pipeline-step.disabled { border-color: #583941; background: #1b1319; }
+    .pipeline-step.disabled strong { color: #ffb1b2; }
+    .history-table-wrap { overflow-x: auto; padding: 0 15px; }
+    .history-table { width: 100%; min-width: 610px; border-collapse: collapse; background: #0c1420; color: var(--ink); font-size: 15px; }
+    .history-table th, .history-table td { padding: 10px 12px; border: 1px solid #293a54; text-align: center; white-space: nowrap; }
+    .history-table thead th { background: #17243b; color: #dce5f4; font-size: 14px; }
+    .history-table tbody th { color: #dce5f4; text-align: left; }
+    .history-table .positive { color: var(--green); font-weight: 700; }
+    .history-table .negative { color: #ffaaaa; font-weight: 700; }
+    .history-meta { display: grid; grid-template-columns: repeat(4,1fr); gap: 8px; padding: 12px 15px 3px; }
+    .history-meta span { padding: 8px 10px; border: 1px solid #293a54; border-radius: 5px; background: #0c1420; color: #c4cfdf; font-size: 13px; }
+    .history-meta b { color: white; }
+    .history-note { margin: 10px 15px 15px; color: var(--muted); font-size: 13px; }
+    .replay-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0 15px 13px; }
+    .replay-controls label { display: grid; gap: 5px; color: #cbd6e5; font-size: 13px; font-weight: 700; }
+    .replay-controls select { min-height: 38px; padding: 6px 9px; border: 1px solid #293a54; border-radius: 5px; background: #080f1b; color: var(--ink); font: 14px var(--font); }
+    .replay-outcome { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 15px 14px; }
+    .replay-metric { padding: 10px; border: 1px solid #293a54; border-radius: 5px; background: #0c1420; }
+    .replay-metric span { display: block; color: #aab8ca; font-size: 12px; }
+    .replay-metric strong { display: block; margin-top: 3px; color: white; font-size: 18px; }
+    .replay-delta.positive { color: var(--green); }
+    .replay-delta.negative { color: #ffaaaa; }
+    .footer-note { margin: 0; color: #9cabc0; font-size: 14px; }
+    .back { color: #aeb8ff; font-size: 15px; font-weight: 700; text-decoration: none; }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .workflow { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 3px; } .workflow-title { grid-column: 1 / -1; } .step { grid-template-columns: 27px 1fr; } }
+    @media (max-width: 620px) { .topbar { flex-wrap: wrap; align-items: flex-start; } .eyebrow { font-size: 11px; } .status-pill { padding: 5px 9px; font-size: 11px; } h1 { font-size: 32px; } .layout { padding-inline: 12px; } .workflow { grid-template-columns: repeat(2, minmax(0,1fr)); } .prompt-output { grid-template-columns: 1fr; } pre { min-height: 0; max-height: 300px; font-size: 13px; } .pipeline { grid-template-columns: repeat(2, minmax(0,1fr)); } .history-meta { grid-template-columns: repeat(2,1fr); } .history-note { font-size: 12px; } .panel-head { flex-wrap: wrap; align-items: flex-start; } .badge { white-space: normal; } .toy-controls { grid-template-columns: 1fr; } .toy-output { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="eyebrow">FREE5GC · PARSER SEED DEMONSTRATION</div>
+    <div class="status-pill">EXAMPLE ONLY · NO FUZZER CONNECTED</div>
+  </header>
+  <h1>NAS Message Demo</h1>
+  <p class="subtitle">A written-only conceptual walkthrough. The example is intentionally incomplete and cannot be encoded, parsed, or used as a seed.</p>
+
+  <main class="layout">
+    <nav class="workflow" aria-label="Demonstration steps">
+      <div class="workflow-title">Illustrative pipeline</div>
+      <div class="step active"><span class="number">01</span><span><span class="step-label">Choose parser</span><span class="step-desc">ParseGMM</span></span></div>
+      <div class="step active"><span class="number">02</span><span><span class="step-label">Write prompt</span><span class="step-desc">Structured spec</span></span></div>
+      <div class="step active"><span class="number">03</span><span><span class="step-label">Example response</span><span class="step-desc">JSON shape</span></span></div>
+      <div class="step active"><span class="number">04</span><span><span class="step-label">Historical results</span><span class="step-desc">Paper aggregates</span></span></div>
+      <div class="step"><span class="number">05</span><span><span class="step-label">Go builder</span><span class="step-desc">Not run here</span></span></div>
+      <div class="step"><span class="number">06</span><span><span class="step-label">AFL++</span><span class="step-desc">Not connected</span></span></div>
+      <div class="step"><span class="number">07</span><span><span class="step-label">Review</span><span class="step-desc">Human verification</span></span></div>
+    </nav>
+
+    <div class="main">
+      <section class="panel">
+        <div class="panel-head"><h2>Registration Scenario · Conceptual Only</h2><span class="badge">NOT A VALID NAS MESSAGE</span></div>
+        <p class="copy">A static explanation of the idea of a network registration message. No protocol schema, field encoding, or message bytes are provided.</p>
+        <div class="prompt-output">
+          <div class="code-card">
+            <div class="code-title"><span>Message at a glance</span></div>
+            <pre id="seedPrompt">Scenario: a device asks to begin network registration.
+
+Sender: [illustrative device]
+Receiver: [illustrative network]
+Purpose: [registration intent]
+Protocol details: intentionally omitted
+Encoded message: not shown</pre>
+          </div>
+          <div class="code-card">
+            <div class="code-title"><span>Written example</span><button class="copy-button" data-copy="seedResponse" type="button">Copy example</button></div>
+            <pre id="seedResponse">{
+  "demo": "conceptual only",
+  "message": "registration scenario",
+  "sender": "[illustrative device]",
+  "receiver": "[illustrative network]",
+  "payload": "[omitted]",
+  "wire_encoding": "intentionally not provided"
+}</pre>
+          </div>
+        </div>
+        <p class="notice"><strong>Not a protocol message.</strong> This placeholder is not a valid NAS schema or PDU. It was not sent, compiled, or passed to a parser.</p>
+      </section>
+
+      <section class="panel" id="toy-playground">
+        <div class="panel-head"><h2>Fictional TLV Toy Playground</h2><span class="badge">NOT NAS</span></div>
+        <p class="copy">An interactive teaching toy for tag, length, value structure. It uses a fixed demonstration formatter, not WebLLM.</p>
+        <div class="toy-controls">
+          <label for="toyTag">Demo tag<select id="toyTag"><option value="01">Greeting · 01</option><option value="02">Status · 02</option><option value="03">Counter · 03</option></select></label>
+          <label for="toyValue">Text value<input id="toyValue" type="text" maxlength="48" value="HELLO" autocomplete="off"></label>
+          <button class="toy-button" id="buildToy" type="button">Build toy record</button>
+        </div>
+        <div class="toy-output" id="toyOutput" aria-live="polite">
+          <div><span>Format</span><strong>DEMO-TLV</strong></div>
+          <div><span>Tag / length</span><strong>01 / 05 bytes</strong></div>
+          <div><span>Encoded display</span><strong>DEMO|01|05|HELLO</strong></div>
+        </div>
+        <p class="toy-disclaimer">Fictional format only. It does not produce NAS, free5GC parser input, or a fuzzing seed.</p>
+      </section>
+
+      <section class="panel" id="historical-results">
+        <div class="panel-head"><h2>Historical Llama / Qwen Comparison</h2><span class="badge">PAPER TABLE 5</span></div>
+        <p class="panel-copy">Reported aggregate results from the earlier free5GC study. This page does not rerun the experiment.</p>
+        <div class="history-table-wrap">
+          <table class="history-table">
+            <thead><tr><th>Model / parser</th><th>Conventional median</th><th>LLM median</th><th>Paired Δ</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Llama / GMM</th><td>2,093</td><td>2,185</td><td class="positive">+76</td></tr>
+              <tr><th scope="row">Llama / GSM</th><td>1,522</td><td>1,410</td><td class="negative">−137</td></tr>
+              <tr><th scope="row">Qwen / GMM</th><td>2,338</td><td>2,280</td><td class="negative">−76</td></tr>
+              <tr><th scope="row">Qwen / GSM</th><td>1,653</td><td>1,444</td><td class="negative">−170</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="history-meta"><span><b>40</b> runs</span><span><b>20</b> matched pairs</span><span><b>600 s</b> per run</span><span><b>257,824</b> executions</span></div>
+        <p class="history-note">Δ is the median of five within-pair differences (LLM − conventional), not the subtraction of arm medians. Only Llama–GMM favored LLM seeds. Source: supplied free5GC World Forum 2026 paper.</p>
+        <div class="replay-controls" aria-label="Select a historical comparison cell">
+          <label for="historyModel">Model<select id="historyModel"><option value="Llama">Llama 3.2 3B</option><option value="Qwen">Qwen 2.5 Coder 7B</option></select></label>
+          <label for="historyParser">Parser<select id="historyParser"><option value="gmm">ParseGMM</option><option value="gsm">ParseGSM</option></select></label>
+        </div>
+        <div class="replay-outcome" id="historicalReplay" aria-live="polite"></div>
+        <p class="history-note">Historical-result replay only. It displays the paper’s aggregate values; it does not call Llama or Qwen, rebuild seeds, execute a parser, or run AFL++.</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>What would happen next in the study?</h2><span class="badge">SEPARATE STEPS</span></div>
+        <p class="copy">The prompt response is only a specification. It is not yet a NAS PDU or an AFL input.</p>
+        <div class="pipeline">
+          <div class="pipeline-step"><strong>Go seed builder</strong><span>Convert a validated spec into NAS bytes.</span></div>
+          <div class="pipeline-step"><strong>Preflight</strong><span>Check format, bounds and duplicates.</span></div>
+          <div class="pipeline-step disabled"><strong>Fuzz runner</strong><span>Not connected on this page.</span></div>
+          <div class="pipeline-step"><strong>Human review</strong><span>Interpret results against evidence.</span></div>
+        </div>
+      </section>
+
+      <p class="footer-note">The paper’s measured seed runs used Llama 3.2 3B and Qwen 2.5 Coder 7B through Ollama. This prompt example explains that structured-spec approach; it is not itself a study result or live model output.</p>
+    </div>
+  </main>
+  <script>
+    const historicalCells = {
+      "Llama:gmm": { conventional: 2093, llm: 2185, delta: 76 },
+      "Llama:gsm": { conventional: 1522, llm: 1410, delta: -137 },
+      "Qwen:gmm": { conventional: 2338, llm: 2280, delta: -76 },
+      "Qwen:gsm": { conventional: 1653, llm: 1444, delta: -170 },
+    };
+    const historyModel = document.getElementById("historyModel");
+    const historyParser = document.getElementById("historyParser");
+    const historicalReplay = document.getElementById("historicalReplay");
+    function renderHistoricalCell() {
+      const cell = historicalCells[`${historyModel.value}:${historyParser.value}`];
+      const delta = `${cell.delta > 0 ? "+" : "−"}${Math.abs(cell.delta)}`;
+      historicalReplay.innerHTML = `
+        <div class="replay-metric"><span>Conventional median</span><strong>${cell.conventional.toLocaleString("en-US")} edges</strong></div>
+        <div class="replay-metric"><span>LLM median</span><strong>${cell.llm.toLocaleString("en-US")} edges</strong></div>
+        <div class="replay-metric"><span>Paired median Δ</span><strong class="replay-delta ${cell.delta > 0 ? "positive" : "negative"}">${delta} edges</strong></div>
+      `;
+    }
+    historyModel.addEventListener("change", renderHistoricalCell);
+    historyParser.addEventListener("change", renderHistoricalCell);
+    renderHistoricalCell();
+
+    const toyTag = document.getElementById("toyTag");
+    const toyValue = document.getElementById("toyValue");
+    const toyOutput = document.getElementById("toyOutput");
+    document.getElementById("buildToy").addEventListener("click", () => {
+      const input = toyValue.value.trim().replace(/[|\r\n]/g, " ");
+      let value = "";
+      let byteLength = 0;
+      for (const character of input) {
+        const characterLength = new TextEncoder().encode(character).length;
+        if (byteLength + characterLength > 48) break;
+        value += character;
+        byteLength += characterLength;
+      }
+      const tag = toyTag.value;
+      const length = byteLength.toString(16).padStart(2, "0").toUpperCase();
+      const fields = toyOutput.querySelectorAll("strong");
+      fields[0].textContent = "DEMO-TLV";
+      fields[1].textContent = `${tag} / ${length} bytes`;
+      fields[2].textContent = `DEMO|${tag}|${length}|${value || "(empty)"}`;
+    });
+
+    document.querySelectorAll("[data-copy]").forEach(button => button.addEventListener("click", async () => {
+      const target = document.getElementById(button.dataset.copy);
+      try {
+        await navigator.clipboard.writeText(target.textContent);
+        const label = button.textContent;
+        button.textContent = "Copied";
+        setTimeout(() => { button.textContent = label; }, 1200);
+      } catch {
+        button.textContent = "Select text to copy";
+      }
+    }));
+  </script>
+</body>
+</html>
